@@ -2,9 +2,10 @@ context:
   name: emscripten_emscripten-wasm32
   version: 6.0.8
   abi_version: 6.0.8
+  build_number: 5
 
 build:
-  number: 4
+  number: ${{ build_number }}
 
 outputs:
   - package:
@@ -12,7 +13,17 @@ outputs:
       version: ${{ version }}
 
     build:
-      script: build_compiler_package.sh
+      # wasm_threads == "1": activation adds -pthread to EMCC_CFLAGS, so everything
+      # built with this flavour is compiled for shared memory. Opt-in via variant_threads.yaml.
+      string: ${{ "threads" if wasm_threads == "1" else "nothreads" }}_h${{ hash }}_${{ build_number }}
+      variant:
+        use_keys:
+          - wasm_threads
+        down_prioritize_variant: ${{ 1 if wasm_threads == "1" else 0 }}
+      script:
+        file: build_compiler_package.sh
+        env:
+          WASM_THREADS: ${{ wasm_threads }}
 
     requirements:
       run:

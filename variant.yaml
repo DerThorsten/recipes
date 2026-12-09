@@ -94,6 +94,14 @@ wasm_jspi:
   - "0"
   - "1"
 
+# Compiler flavour with pthreads (shared memory). Only the compiler activation
+# package uses this key: its "threads" build adds -pthread to EMCC_CFLAGS.
+# Threaded builds are opt-in: add `-m variant_threads.yaml` after `-m variant.yaml`.
+# Threaded and non-threaded packages must not be mixed in one environment.
+wasm_threads:
+  - "0"
+  - "1"
+
 
 zip_keys:
   -

@@ -75,6 +75,31 @@ depends-on = [
     { task = "_base", args = ["{{ recipe }}", "emscripten-wasm64", "none", "{{ extra_args }}"] },
 ]
 
+# Threaded (pthreads) builds, wasm32 only for now. They use the "threads" flavour
+# of the compiler (variant_threads.yaml) and their own output folder / local
+# channel: threaded and non-threaded packages must not be mixed.
+[feature.feature_rattler_build.tasks.build-threads-pkg]
+args = ["recipe", { arg = "extra_args", default = "" }, { arg = "skip_existing", default = "none" }]
+depends-on = [{ task = "_base", args = ["{{ recipe }}", "emscripten-wasm32", "{{ skip_existing }}", "-m variant_threads.yaml --output-dir output_threads {{ extra_args }}"] }]
+
+[feature.feature_rattler_build.tasks.build-threads-compiler-pkg]
+depends-on = [{ task = "_base", args = ["recipes/recipes_native/emscripten_emscripten-wasm32", "", "all", "--output-dir output_threads"] }]
+
+# static libraries linked into python. Tests are skipped: generic-testing
+# rejects libraries built with -pthread.
+[feature.feature_rattler_build.tasks.build-threads-python-deps]
+depends-on = [
+    { task = "build-threads-compiler-pkg" },
+    { task = "build-threads-pkg", args = ["recipes/recipes_wasm/libffi", "--test skip", "all"] },
+    { task = "build-threads-pkg", args = ["recipes/recipes_wasm/zlib", "--test skip", "all"] },
+    { task = "build-threads-pkg", args = ["recipes/recipes_wasm/bzip2", "--test skip", "all"] },
+    { task = "build-threads-pkg", args = ["recipes/recipes_wasm/liblzma", "--test skip", "all"] },
+    { task = "build-threads-pkg", args = ["recipes/recipes_wasm/zstd", "--test skip", "all"] },
+    { task = "build-threads-pkg", args = ["recipes/recipes_wasm/libuuid", "--test skip", "all"] },
+    { task = "build-threads-pkg", args = ["recipes/recipes_wasm/sqlite", "--test skip", "all"] },
+    { task = "build-threads-pkg", args = ["recipes/recipes_wasm/openssl3","--test skip", "all"] },
+]
+
 
 ############################################
 # documentation feature / tasks

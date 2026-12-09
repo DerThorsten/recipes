@@ -11,6 +11,9 @@ for TASK in "activate" "deactivate"
 do
     mkdir -p "${PREFIX}/etc/conda/${TASK}.d"
     envsubst '$PKG_VERSION' < "${RECIPE_DIR}/${TASK}.sh" > "${PREFIX}/etc/conda/${TASK}.d/${TASK}_${PKG_NAME}.sh"
+    if [[ "${TASK}" == "activate" && "${WASM_THREADS}" == "1" ]]; then
+        cat "${RECIPE_DIR}/activate_threads.sh" >> "${PREFIX}/etc/conda/${TASK}.d/${TASK}_${PKG_NAME}.sh"
+    fi
     cp "${PREFIX}/etc/conda/${TASK}.d/${TASK}_${PKG_NAME}.sh" "${PREFIX}/bin/${TASK}_emscripten_32.sh"
 done
 

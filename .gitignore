@@ -13,6 +13,7 @@ pixi.lock
 
 # rattler-build output folder
 output/
+output_threads/
 
 # emscripten forge install
 emscripten_forge_emsdk_install/

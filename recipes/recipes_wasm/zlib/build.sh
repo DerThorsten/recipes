@@ -72,9 +72,10 @@ fi
 
 
 # rename versioned shared library to unversioned one
-if [ "$ZLIB_BUILD_SHARED" = "ON" ]; then
+# (nothing to do if cmake already installed an unversioned libz.so)
+if [ "$ZLIB_BUILD_SHARED" = "ON" ] && [ -f "$PREFIX/lib/libz.so.$PKG_VERSION" ]; then
     ZLIB_LIB_DIR="$PREFIX/lib"
-    
+
     # rm symlink
     rm -f "$ZLIB_LIB_DIR/libz.so"
 

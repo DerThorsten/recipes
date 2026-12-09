@@ -31,7 +31,11 @@ outputs:
     - pkg-config
     - python
     host:
-    - openblas-dev
+    # no threaded openblas yet: the threaded numpy (variant_threads.yaml) uses
+    # its bundled BLAS / LAPACK fallbacks, see build.sh
+    - if: '"threads" not in c_compiler_version'
+      then:
+      - openblas-dev
     - python-dev
 
 - package:
@@ -66,7 +70,9 @@ outputs:
       - '**/*.py'
   requirements:
     host:
-    - openblas-dev
+    - if: '"threads" not in c_compiler_version'
+      then:
+      - openblas-dev
     - python
     run:
     - python

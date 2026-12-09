@@ -4,6 +4,18 @@ echo "PYTHON"
 
 rm -r -f branding
 
+# threads flavour of the compiler (variant_threads.yaml): there is no threaded
+# openblas (flang + libflang-rt would need shared-memory builds too), so the
+# threaded numpy uses its bundled BLAS / LAPACK fallbacks.
+if [[ "${EM_FORGE_THREADS:-0}" == "1" ]]; then
+    BLAS=none
+    ALLOW_NOBLAS=true
+else
+    BLAS=openblas
+    ALLOW_NOBLAS=false
+fi
+
+if [[ "${BLAS}" == "openblas" ]]; then
 # Prefer the relocatable openblas.pc shipped by the openblas package.
 export PKG_CONFIG_PATH="${PREFIX}/lib/pkgconfig${PKG_CONFIG_PATH:+:${PKG_CONFIG_PATH}}"
 
@@ -26,6 +38,7 @@ pkg-config --exists --print-errors scipy-openblas
 pkg-config --cflags --libs openblas
 test -f "${PREFIX}/include/cblas.h"
 test -f "${PREFIX}/lib/libopenblas.so"
+fi
 
 export CFLAGS="$CFLAGS -Wno-return-type -Wno-implicit-function-declaration -msimd128 -fwasm-exceptions -s SUPPORT_LONGJMP"
 export LDFLAGS="$LDFLAGS  -fwasm-exceptions -s SUPPORT_LONGJMP"
@@ -40,8 +53,8 @@ sed -i '1i#!/usr/bin/env python' $BUILD_PREFIX/bin/cython
 sed -i 's/-fexceptions/-fwasm-exceptions/g' numpy/_core/meson.build
 
 MESON_ARGS="-Dhave_backtrace=false" ${PYTHON} -m pip install . -vvv --no-deps --no-build-isolation \
-    -Csetup-args="-Dblas=openblas" \
-    -Csetup-args="-Dlapack=openblas" \
-    -Csetup-args="-Dallow-noblas=false" \
+    -Csetup-args="-Dblas=${BLAS}" \
+    -Csetup-args="-Dlapack=${BLAS}" \
+    -Csetup-args="-Dallow-noblas=${ALLOW_NOBLAS}" \
     -Csetup-args="--cross-file=$MESON_CROSS_PYTHON_FILE" \
     -Cinstall-args="--tags=runtime,python-runtime,tests,devel"

@@ -9,8 +9,10 @@ echo "HOST" $HOST
 echo "BUILD" $BUILD
 
 
+# --build makes configure cross-compile, so the build tools (lemon, ...) use
+# the native compiler. The bundled config.sub does not know arm64-apple-*.
 emconfigure  ./configure --prefix=${PREFIX} \
-            --build=${BUILD} \
+            --build=${BUILD/arm64-apple/aarch64-apple} \
             --host=none \
             --disable-threadsafe \
             --disable-shared \

@@ -76,6 +76,12 @@ export EXTRA_CFLAGS="${EXTRA_CFLAGS} -O0 -g3 -gsource-map"
 export CFLAGS_BASE="${OPTFLAGS} ${DBGFLAGS} -fPIC -fwasm-exceptions -sSUPPORT_LONGJMP ${EXTRA_CFLAGS}"
 export PYTHON_CFLAGS="${CFLAGS_BASE} -DPY_CALL_TRAMPOLINE"
 
+# threads flavour of the compiler (variant_threads.yaml, -pthread in EMCC_CFLAGS)
+EXTRA_CONFIGURE_ARGS=()
+if [[ "${EM_FORGE_THREADS:-0}" == "1" ]]; then
+    EXTRA_CONFIGURE_ARGS+=(--enable-wasm-pthreads)
+fi
+
 # ---------------------------------------------------------------------------
 # Layout prefix dirs
 # ---------------------------------------------------------------------------
@@ -154,7 +160,8 @@ cp Setup.local "${BUILD}/Modules/"
     --host=wasm${WASM_BITNESS}-unknown-emscripten \
     --build="$(./config.guess)" \
     --prefix="${PREFIX}" \
-    --with-build-python="${BUILD_PREFIX}/bin/python"
+    --with-build-python="${BUILD_PREFIX}/bin/python" \
+    "${EXTRA_CONFIGURE_ARGS[@]}"
 
 )
 
