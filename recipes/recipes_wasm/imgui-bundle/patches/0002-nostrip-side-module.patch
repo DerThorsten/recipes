@@ -1,0 +1,17 @@
+--- a/imgui_bundle_cmake/internal/add_imgui_bundle_bindings.cmake
++++ b/imgui_bundle_cmake/internal/add_imgui_bundle_bindings.cmake
+@@ -115,7 +115,13 @@
+         endif()
+     endif()
+
+-    nanobind_add_module(${python_native_module_name} ${python_module_sources})
++    if(EMSCRIPTEN)
++        # NOSTRIP: nanobind's release strip (-Wl,-s) removes the dylink section
++        # of the side module, which then cannot be loaded
++        nanobind_add_module(${python_native_module_name} NOSTRIP ${python_module_sources})
++    else()
++        nanobind_add_module(${python_native_module_name} ${python_module_sources})
++    endif()
+
+     # Propagate WITH flags to bindings so preprocessor conditionals work
+     if(NOT IMGUI_BUNDLE_WITH_HELLO_IMGUI)

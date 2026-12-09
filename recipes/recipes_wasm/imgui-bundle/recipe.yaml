@@ -1,0 +1,81 @@
+context:
+  name: imgui-bundle
+  version: 1.93.0
+
+source:
+  # the sdist contains all submodules
+  url: https://files.pythonhosted.org/packages/64/78/b5e7bf047f6202711d2bd9f9ffde31c28ca47a6c1cb0d9a744763ac6e749/imgui_bundle-${{ version }}.tar.gz
+  sha256: 10ad1dab8258a6787b4f07bb926b08d0efc648a7906242568c8dd778c5e719bf
+  patches:
+  - patches/0001-sdl2-from-main-module-no-pthreads.patch
+  - patches/0002-nostrip-side-module.patch
+
+build:
+  number: 0
+
+outputs:
+# imgui + hello_imgui + immapp + implot only (the python package is still
+# `imgui_bundle`); for pages that want a small download.
+# TODO: the full `imgui-bundle` output (same build.sh without IMGUI_BUNDLE_SLIM),
+# both excluding each other via run_constraints (same files)
+- package:
+    name: imgui-bundle-slim
+    version: ${{ version }}
+
+  build:
+    script:
+      file: build.sh
+      env:
+        IMGUI_BUNDLE_SLIM: "1"
+    files:
+      exclude:
+      - '**/__pycache__/**'
+      - '**/*.pyc'
+    python:
+      skip_pyc_compilation:
+      - '**/*.py'
+
+  requirements:
+    build:
+    - ${{ compiler("c") }}
+    - ${{ compiler("cxx") }}
+    - cross-python_${{ target_platform }}
+    - cmake >=4.0
+    - ninja
+    - nanobind
+    - scikit-build-core
+    - python
+    - pip
+    host:
+    - python-dev
+    - numpy
+    run:
+    - python
+    - numpy
+    # SDL2 + WebGL2 must be in the runtime (main module)
+    - pyjs >=4.3.0
+
+  tests:
+  - script: pytester
+    files:
+      recipe:
+      - test_imgui_bundle.py
+    requirements:
+      build:
+      - pytester
+      run:
+      - pytester-run
+  - script: generic-testing
+    requirements:
+      build:
+      - generic-testing
+
+about:
+  license: MIT
+  license_file: LICENSE
+  summary: 'Dear ImGui Bundle: easily create ImGui applications in Python and C++'
+  homepage: https://github.com/pthom/imgui_bundle
+
+extra:
+  recipe-maintainers:
+  - DerThorsten

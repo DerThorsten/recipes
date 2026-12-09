@@ -1,0 +1,46 @@
+--- a/imgui_bundle_cmake/imgui_bundle_pyodide.cmake
++++ b/imgui_bundle_cmake/imgui_bundle_pyodide.cmake
+@@ -6,6 +6,8 @@
+ # and then we would get a runtime error in pyodide because glfw would not be found at runtime
+ # (since a dynamic library does not load its own dependencies, but relies on the main module to provide them).
+
++option(IMGUI_BUNDLE_SDL2_IN_MAIN_MODULE "emscripten: SDL2 / html5 come from the main module (pyjs), no pthreads, no test engine" OFF)
++
+ function(ibd_pyodide_set_build_options_if_needed)
+     # Determine if we need to build pyodide
+     if (SKBUILD AND EMSCRIPTEN)
+@@ -48,7 +50,13 @@
+     # then link those PIC libraries into the SIDE_MODULE.
+     #
+     # DO NOT link the regular (non-PIC) SDL2 libraries - they won't work in SIDE_MODULE.
+-    if(IMGUI_BUNDLE_BUILD_PYODIDE AND EMSCRIPTEN)
++    if(IMGUI_BUNDLE_BUILD_PYODIDE AND EMSCRIPTEN AND IMGUI_BUNDLE_SDL2_IN_MAIN_MODULE)
++        # emscripten-forge (pyjs): the pyjs runtime (MAIN_MODULE=1) is linked with
++        # -sUSE_SDL=2 and exports SDL2 + html5 itself: linking a second copy into
++        # the side module would create a second SDL instance
++        message(STATUS "imgui_bundle: SDL2 + html5 are provided by the main module")
++        target_link_options(_imgui_bundle PUBLIC "-Wno-error=undefined")
++    elseif(IMGUI_BUNDLE_BUILD_PYODIDE AND EMSCRIPTEN)
+
+         message(STATUS "Pyodide: Building SDL2 with PIC for SIDE_MODULE compatibility")
+
+@@ -148,10 +156,19 @@
+
+     # Test engine: Pyodide has no threads, so its coroutine is a Pyodide task instead of a std::thread
+     # (see external/bindings_generation/cpp/pybind_test_engine_pyodide.cpp)
++    # emscripten-forge (pyjs): no test engine (its coroutine needs pyodide's
++    # stack switching) and no pthreads (the pyjs runtime has none: a -pthread
++    # side module needs shared memory)
++    if(IMGUI_BUNDLE_SDL2_IN_MAIN_MODULE)
++        set(HELLOIMGUI_WITH_TEST_ENGINE OFF CACHE BOOL "" FORCE)
++        set(IMGUI_BUNDLE_WITH_TEST_ENGINE OFF CACHE BOOL "" FORCE)
++        set(HELLOIMGUI_EMSCRIPTEN_PTHREAD OFF CACHE BOOL "" FORCE)
++    else()
+     set(HELLOIMGUI_WITH_TEST_ENGINE ON CACHE BOOL "" FORCE)
+
+     # We need to keep the pthreads enabled, for compatibility with precompiled emscripten OpenCV
+     set(HELLOIMGUI_EMSCRIPTEN_PTHREAD ON CACHE BOOL "" FORCE)
++    endif()
+
+     # Disable some features
+     set(IMGUI_BUNDLE_WITH_IMFILEDIALOG OFF CACHE BOOL "" FORCE)

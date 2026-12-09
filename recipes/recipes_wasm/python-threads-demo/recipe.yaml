@@ -1,0 +1,59 @@
+context:
+  name: python-threads-demo
+  version: 0.1.0
+
+package:
+  name: ${{ name }}
+  version: ${{ version }}
+
+# Demonstrator for threaded (pthreads) python: links a main module against the
+# threaded libpython and runs demo.py (python threads using numpy and regex)
+# under node. Only meaningful with the threads flavour of the compiler:
+#
+#   pixi run -e rattler-build-env build-threads-pkg recipes/recipes_wasm/python-threads-demo
+source:
+  path: ../python/test_main.cpp
+
+build:
+  number: 0
+  script: build.sh
+  # python.data contains text files that mention the build prefix: replacing it
+  # at install time would shift the file offsets recorded in python.js
+  prefix_detection:
+    ignore:
+    - share/python-threads-demo/**
+
+requirements:
+  build:
+  - ${{ compiler("c") }}
+  - nodejs
+  host:
+  - python-dev
+  - numpy
+  - regex
+
+tests:
+- script:
+  - python -m playwright install chromium
+  - python web_test.py
+  requirements:
+    build:
+    - python
+    - playwright
+    - playwright-python
+  files:
+    recipe:
+    - web_test.py
+
+about:
+  license: BSD-3-Clause
+  summary: Demonstrator for python threads (pthreads) with numpy and regex
+
+extra:
+  recipe-maintainers:
+  - DerThorsten
+  # needs threaded builds of python, numpy and regex (variant_threads.yaml)
+  ci:
+    platforms:
+      emscripten-wasm32: false
+      emscripten-wasm64: false

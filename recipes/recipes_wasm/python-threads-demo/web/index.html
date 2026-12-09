@@ -1,0 +1,233 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Python threads in the browser</title>
+    <!-- GitHub Pages cannot send COOP / COEP headers: this service worker adds
+         them (the page reloads once on the first visit). Must come first. -->
+    <script src="coi-serviceworker.js"></script>
+    <style>
+      :root {
+        /* monokai */
+        --bg: #272822; --bg-dark: #1e1f1c; --bg-light: #3e3d32; --fg: #f8f8f2; --dim: #75715e;
+        --pink: #f92672; --green: #a6e22e; --yellow: #e6db74; --blue: #66d9ef; --purple: #ae81ff; --orange: #fd971f;
+        --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+      }
+      * { box-sizing: border-box; }
+      html, body { height: 100%; margin: 0; }
+      body {
+        display: flex; flex-direction: column;
+        background: var(--bg-dark); color: var(--fg);
+        font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+      }
+      header { padding: 14px 20px 10px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+      h1 { margin: 0; font-size: 20px; font-weight: 600; }
+      h1 span { color: var(--green); }
+      header p { margin: 0; color: var(--dim); flex: 1 1 22rem; }
+      header code { color: var(--yellow); font-family: var(--mono); font-size: 13px; }
+      .chips { display: flex; flex-wrap: wrap; gap: 8px; font: 12px var(--mono); }
+      .chip { padding: 3px 10px; border-radius: 999px; background: var(--bg-light); color: var(--blue); }
+      .chip.bad { color: var(--pink); }
+      .chip.good { color: var(--green); }
+      main { flex: 1; min-height: 0; display: grid; grid-template-columns: 3fr 2fr; gap: 12px; padding: 0 20px 12px; }
+      section { min-height: 0; min-width: 0; display: flex; flex-direction: column; background: var(--bg); border-radius: 8px; overflow: hidden; }
+      .bar {
+        display: flex; align-items: center; justify-content: space-between; gap: 12px;
+        padding: 6px 8px 6px 14px; background: var(--bg-light);
+        font: 12px var(--mono); color: var(--dim); text-transform: uppercase; letter-spacing: 0.06em;
+      }
+      button {
+        font: 600 13px system-ui, sans-serif; padding: 6px 16px; border: 0; border-radius: 6px;
+        background: var(--green); color: var(--bg-dark); cursor: pointer;
+      }
+      button:hover:not(:disabled) { filter: brightness(1.1); }
+      button:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+      button:disabled { background: var(--dim); cursor: default; }
+      #editor { flex: 1; min-height: 0; }
+      #code {
+        flex: 1; min-height: 0; width: 100%; resize: none; border: 0; outline: 0; padding: 12px 14px;
+        background: var(--bg); color: var(--fg); font: 13px/1.5 var(--mono);
+      }
+      #out { flex: 1; min-height: 0; margin: 0; padding: 12px 14px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: 13px/1.5 var(--mono); }
+      #out .err { color: var(--pink); }
+      #out .info { color: var(--dim); }
+      #out .ok { color: var(--green); }
+      footer { padding: 0 20px 12px; color: var(--dim); font-size: 12px; }
+      footer a { color: var(--blue); }
+      @media (max-width: 800px) {
+        html, body { height: auto; }
+        main { grid-template-columns: 1fr; padding: 0 16px 12px; }
+        header, footer { padding-left: 16px; padding-right: 16px; }
+        section { height: 70vh; }
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1>Python <span>threads</span> in the browser</h1>
+      <p>
+        CPython 3.14 from emscripten-forge, built with pthreads, with <code>numpy</code> and
+        <code>regex</code>. Every <code>threading.Thread</code> is a real thread.
+      </p>
+      <div class="chips" id="chips"></div>
+    </header>
+    <main>
+      <section>
+        <div class="bar">
+          <span>script</span>
+          <button id="run" disabled title="Ctrl / Cmd + Enter">Run</button>
+        </div>
+        <div id="editor" hidden></div>
+        <textarea id="code" spellcheck="false" aria-label="python script"></textarea>
+      </section>
+      <section>
+        <div class="bar"><span>output</span><span id="state"></span></div>
+        <pre id="out" aria-live="polite"></pre>
+      </section>
+    </main>
+    <footer>
+      Every run starts a fresh interpreter (the page reloads). Sources:
+      <a href="https://github.com/DerThorsten/threads-demo">DerThorsten/threads-demo</a>
+    </footer>
+    <script src="python.js"></script>
+    <script>
+      const code = document.getElementById("code");
+      const editorDiv = document.getElementById("editor");
+      const run = document.getElementById("run");
+      const out = document.getElementById("out");
+      const state = document.getElementById("state");
+      let editor = null;
+      const getCode = () => (editor ? editor.getValue() : code.value);
+
+      function chip(text, cls) {
+        const span = document.createElement("span");
+        span.className = "chip " + (cls || "");
+        span.textContent = text;
+        document.getElementById("chips").appendChild(span);
+      }
+      chip(crossOriginIsolated ? "cross-origin isolated" : "not cross-origin isolated", crossOriginIsolated ? "good" : "bad");
+      chip(`${navigator.hardwareConcurrency} logical cores`);
+
+      function append(text, cls) {
+        const span = document.createElement("span");
+        span.textContent = text + "\n";
+        if (cls) span.className = cls;
+        out.appendChild(span);
+        out.scrollTop = out.scrollHeight;
+      }
+
+      async function runCode(source) {
+        run.disabled = true;
+        state.textContent = "loading python ...";
+        const t0 = performance.now();
+        const Module = await createModule({
+          ENV: { PYTHONHOME: "/", PYTHONPATH: "/lib/python3.14:/lib/python3.14/site-packages" },
+          print: (text) => append(text),
+          // (harmless startup warning of the embedded interpreter)
+          printErr: (text) => text.startsWith("Could not find platform") || append(text, "err"),
+        });
+        state.textContent = "running ...";
+        // python runs on its own thread, this (main) thread stays responsive
+        Module.ccall("start_python", "number", ["string"], [source]);
+        const timer = setInterval(() => {
+          const ret = Module._python_status();
+          if (ret === -1) return;
+          clearInterval(timer);
+          const seconds = ((performance.now() - t0) / 1000).toFixed(1);
+          append(`[finished in ${seconds}s, return code ${ret}]`, ret === 0 ? "ok" : "err");
+          state.textContent = "";
+          document.body.dataset.done = ret;
+          run.disabled = false;
+        }, 50);
+      }
+
+      // every run uses a fresh interpreter: Run stores the script and reloads the page
+      function requestRun() {
+        if (run.disabled) return;
+        sessionStorage.setItem("code", getCode());
+        location.reload();
+      }
+      run.addEventListener("click", requestRun);
+      code.addEventListener("keydown", (e) => {
+        if ((e.ctrlKey || e.metaKey) && e.key === "Enter") requestRun();
+      });
+
+      // optional: the Monaco editor (folder vs/), the textarea is the fallback
+      function loadMonaco() {
+        const script = document.createElement("script");
+        script.src = "vs/loader.js";
+        script.onload = () => {
+          // absolute: monaco's worker resolves a relative path against the site root
+          require.config({ paths: { vs: new URL("vs", location.href).href } });
+          require(["vs/editor/editor.main"], () => {
+            monaco.editor.defineTheme("monokai", {
+              base: "vs-dark",
+              inherit: true,
+              rules: [
+                { token: "", foreground: "f8f8f2" },
+                { token: "comment", foreground: "75715e" },
+                { token: "string", foreground: "e6db74" },
+                { token: "string.escape", foreground: "ae81ff" },
+                { token: "number", foreground: "ae81ff" },
+                { token: "keyword", foreground: "f92672" },
+                { token: "operator", foreground: "f92672" },
+                { token: "delimiter", foreground: "f8f8f2" },
+                { token: "type", foreground: "66d9ef" },
+                { token: "tag", foreground: "a6e22e" },
+                { token: "identifier", foreground: "f8f8f2" },
+              ],
+              colors: {
+                "editor.background": "#272822",
+                "editor.foreground": "#f8f8f2",
+                "editor.lineHighlightBackground": "#3e3d32",
+                "editor.selectionBackground": "#49483e",
+                "editorCursor.foreground": "#f8f8f0",
+                "editorLineNumber.foreground": "#90908a",
+                "editorLineNumber.activeForeground": "#f8f8f2",
+                "editorIndentGuide.background1": "#3b3a32",
+                "editorWhitespace.foreground": "#3b3a32",
+              },
+            });
+            editorDiv.hidden = false;
+            editor = monaco.editor.create(editorDiv, {
+              value: code.value,
+              language: "python",
+              theme: "monokai",
+              automaticLayout: true,
+              minimap: { enabled: false },
+              fontSize: 13,
+              scrollBeyondLastLine: false,
+              padding: { top: 10 },
+            });
+            code.hidden = true;
+            editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.Enter, requestRun);
+          });
+        };
+        document.head.appendChild(script);
+      }
+
+      const stored = sessionStorage.getItem("code");
+      if (stored !== null && crossOriginIsolated) {
+        sessionStorage.removeItem("code");
+        code.value = stored;
+        loadMonaco();
+        runCode(stored);
+      } else {
+        fetch("demo.py")
+          .then((r) => r.text())
+          .then((text) => {
+            code.value = stored ?? text;
+            loadMonaco();
+            run.disabled = !crossOriginIsolated;
+            if (!crossOriginIsolated) {
+              append("Threads need a cross-origin isolated page. The page should reload itself once;", "info");
+              append("if it does not, service workers may be disabled (e.g. private browsing).", "info");
+            } else {
+              append("Press Run (Ctrl / Cmd + Enter).", "info");
+            }
+          });
+      }
+    </script>
+  </body>
+</html>
