@@ -6,10 +6,15 @@
 //   target_platform: platform of the test environment, e.g. emscripten-wasm32.
 // Every file in the current directory is a test file to run in the kernel.
 //
-// Usage: xeus-tester [--kernel <name>] [--shim <name>]...
+// Usage: xeus-tester [--kernel <name>] [--spec <name>] [--shim <name>]...
 // The kernel is the single xeus-<language> package of the test environment. Use `--kernel <name>` to
 // name the kernel package instead; this is needed if there is more than one, as for kernels based on
 // xeus-pywrap (e.g. `--kernel xeus-shakespearelang`: the environment also has xeus-pywrap).
+// Use `--kernel <name> --spec <name>` to test a kernel that is installed in the test environment
+// without being a package of it, e.g. built from source and installed with `make install`
+// (`--kernel xeus-python --spec xpython`): the kernel spec `share/jupyter/kernels/<spec>/kernel.json`
+// and the kernel binary it names are taken from PREFIX, the packages of the environment are
+// installed as usual.
 // By default each test file is run directly as one cell. Use `--shim <name>` to run the test files
 // using a shim instead, such as `--shim pytest`; see SHIMS below. `--shim` can be repeated to apply
 // multiple shims in the order given.
@@ -37,6 +42,9 @@ const PLAYWRIGHT_DIR = path.join(SCRIPT_DIR, '..', '..', 'lib', 'node_modules', 
 
 // URL path on the HTTP server for the contents of SCRIPT_DIR.
 const XEUS_TESTER_URL_PATH = '/xeus-tester';
+
+// URL path on the HTTP server for the test environment, served if the kernel is taken from it.
+const PREFIX_URL_PATH = '/prefix';
 
 // ------------------------------------------------------------------------------------------------
 // Utilities
@@ -221,8 +229,8 @@ async function startServer(routes) {
  * stderr. Returns the combined {stdout, stderr} from the kernel, plus the index of the failed cell
  * if there is one.
  */
-async function executeInNode(kernelType, envLock, cells, worker) {
-  const kernel = new XeusKernel({ type: kernelType, envLock, worker });
+async function executeInNode(kernelOptions, cells, worker) {
+  const kernel = new XeusKernel({ ...kernelOptions, worker });
   try {
     await kernel.ready;
     let stdout = '';
@@ -260,15 +268,15 @@ async function launchBrowser() {
  * that writes to stderr. Returns the combined {stdout, stderr} from the kernel, plus the index of
  * the failed cell if there is one.
  */
-async function executeInBrowser(browser, pageUrl, kernelType, envLock, cells, worker) {
+async function executeInBrowser(browser, pageUrl, kernelOptions, cells, worker) {
   const page = await browser.newPage();
   try {
     await page.goto(pageUrl);
     await page.waitForFunction(() => globalThis.XeusKernel !== undefined);
     // This function runs in the browser so cannot call functions defined here.
     return await page.evaluate(
-      async ({ kernelType, envLock, cells, worker }) => {
-        const kernel = new globalThis.XeusKernel({ type: kernelType, envLock, worker });
+      async ({ kernelOptions, cells, worker }) => {
+        const kernel = new globalThis.XeusKernel({ ...kernelOptions, worker });
         try {
           await kernel.ready;
           let stdout = '';
@@ -284,7 +292,7 @@ async function executeInBrowser(browser, pageUrl, kernelType, envLock, cells, wo
           kernel.dispose();
         }
       },
-      { kernelType, envLock, cells, worker },
+      { kernelOptions, cells, worker },
     );
   } finally {
     await page.close();
@@ -373,12 +381,14 @@ if ret != 0:
 
 /**
  * Parse the command-line arguments `args`. Returns the name of the kernel package given with
- * `--kernel <name>` (undefined if not given) and an array of the shims requested with
+ * `--kernel <name>` (undefined if not given), the name of the kernel spec given with
+ * `--spec <name>` (undefined if not given) and an array of the shims requested with
  * `--shim <name>`, in the order given.
  */
 function parseArgs(args) {
-  const usage = 'usage: xeus-tester [--kernel <name>] [--shim <name>]...';
+  const usage = 'usage: xeus-tester [--kernel <name>] [--spec <name>] [--shim <name>]...';
   let kernel;
+  let spec;
   const shims = [];
   for (let i = 0; i < args.length; i += 2) {
     if (i + 1 >= args.length) {
@@ -390,6 +400,11 @@ function parseArgs(args) {
         fail(`--kernel given more than once; ${usage}`);
       }
       kernel = value;
+    } else if (args[i] === '--spec') {
+      if (spec !== undefined) {
+        fail(`--spec given more than once; ${usage}`);
+      }
+      spec = value;
     } else if (args[i] === '--shim') {
       const shim = SHIMS.find((s) => s.name === value);
       if (shim === undefined) {
@@ -400,7 +415,10 @@ function parseArgs(args) {
       fail(usage);
     }
   }
-  return { kernel, shims };
+  if (spec !== undefined && kernel === undefined) {
+    fail(`--spec needs --kernel <name>; ${usage}`);
+  }
+  return { kernel, spec, shims };
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -452,13 +470,20 @@ const packageName = getEnv('PKG_NAME');
 const platform = getEnv('target_platform');
 
 const records = readCondaMeta(prefix);
-const { kernel: kernelArg, shims } = parseArgs(process.argv.slice(2));
-const kernel = kernelArg !== undefined ? checkKernel(kernelArg, records) : findKernel(records);
+const { kernel: kernelArg, spec, shims } = parseArgs(process.argv.slice(2));
+// With `--spec` the kernel is installed in the test environment without being a package of it.
+const kernelFromPrefix = spec !== undefined;
+let kernel;
+if (kernelFromPrefix) {
+  kernel = kernelArg;
+} else {
+  kernel = kernelArg !== undefined ? checkKernel(kernelArg, records) : findKernel(records);
+}
 const testFiles = findTestFiles();
 const useBrowser = existsSync(path.join(PLAYWRIGHT_DIR, 'index.mjs'));
 
 log(`Package under test: ${packageName}`);
-log(`Kernel: ${kernel}`);
+log(`Kernel: ${kernel}${kernelFromPrefix ? `, kernel spec ${spec} installed in ${prefix}` : ''}`);
 log(`Test files: ${testFiles.join(', ')}`);
 log(`Running test files ${shims.length > 0 ? `using ${shims.map((s) => s.name).join(', ')}` : 'directly'}`);
 log(`Running in node${useBrowser ? ' and browser' : ''}`);
@@ -467,6 +492,10 @@ log(`Running in node${useBrowser ? ' and browser' : ''}`);
 const localChannels = findLocalChannels(records);
 const routes = new Map(localChannels.map((channel, i) => [`/channel/${i}`, fileURLToPath(channel)]));
 routes.set(XEUS_TESTER_URL_PATH, SCRIPT_DIR);
+if (kernelFromPrefix) {
+  // xeus-runner reads the kernel spec and the kernel binary from here.
+  routes.set(PREFIX_URL_PATH, prefix);
+}
 const { server, url } = await startServer(routes);
 const channelUrls = new Map(localChannels.map((channel, i) => [channel, `${url}/channel/${i}`]));
 for (const [channel, channelUrl] of channelUrls) {
@@ -478,10 +507,19 @@ let nTests = 0;
 let nFailed = 0;
 try {
   const envLock = createEnvLock(records, platform, channelUrls);
+  // Options of the XeusKernel of every test. The packages of the environment are always installed
+  // from the lock; the kernel is one of them, or is taken from the prefix.
+  const kernelOptions = kernelFromPrefix
+    ? {
+        type: { packageName: kernel, specName: spec, language: '' },
+        kernelPrefixUrl: `${url}${PREFIX_URL_PATH}`,
+        envLock,
+      }
+    : { type: kernel, envLock };
 
   const modes = [false, true].map((worker) => ({
     name: `node, worker=${worker}`,
-    execute: (cells) => executeInNode(kernel, envLock, cells, worker),
+    execute: (cells) => executeInNode(kernelOptions, cells, worker),
   }));
   if (useBrowser) {
     browser = await launchBrowser();
@@ -489,7 +527,7 @@ try {
     for (const worker of [false, true]) {
       modes.push({
         name: `browser, worker=${worker}`,
-        execute: (cells) => executeInBrowser(browser, pageUrl, kernel, envLock, cells, worker),
+        execute: (cells) => executeInBrowser(browser, pageUrl, kernelOptions, cells, worker),
       });
     }
   }
